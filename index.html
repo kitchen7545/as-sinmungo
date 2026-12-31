@@ -5,6 +5,9 @@
   - 백엔드가 없으므로 접수 기록은 방문자 자신의 브라우저 localStorage에만 저장되며,
     이기호 팀장(청일종합주방)의 중앙 시트/앱으로 자동 동기화되지 않습니다.
   - 접수 완료 화면은 접수번호·접수일시·상호명·입력 내용 요약과 자동 전달 안내만 보여 줍니다(복사·전화·문자 버튼 없음).
+  - 처리 현황: '처리 현황' 탭을 열면 이 기기에 저장된 내 접수번호(최대 30건)만으로 구글 시트 접수장부의
+    '처리 상태'·'비고'를 조회해 택배 배송조회처럼 4단계(접수됨 → 확인중 → 방문예정 → 완료)와
+    '안내: 비고'를 보여 줍니다. 상호·연락처·주소·증상이나 다른 사람의 접수 건은 조회하지 않습니다.
   - 자동 접수: 아래 스크립트의 AS_WEBHOOK_URL 에 Google Apps Script 웹 앱 주소를 넣으면,
     접수 즉시 구글 시트 「청일주방 A/S 신문고 접수장부」에 저장되고 이기호 팀장 메일로 알림이 갑니다.
     (AS_WEBHOOK_URL 이 비어 있으면 v1과 똑같이 동작합니다.)
@@ -417,6 +420,7 @@
   .done-foot { display: flex; gap: 8px; }
   .done-foot .link-btn { flex: 1; }
   /* List */
+  #view-list { display: flex; flex-direction: column; gap: 12px; }
   .stats {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -429,6 +433,32 @@
   .stat .num { font-size: 24px; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; }
   .stat .lbl { margin-top: 4px; font-size: 12px; color: var(--quiet); font-weight: 500; }
   .stat.green .num { color: var(--green); }
+  .list-tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 0 2px;
+  }
+  .sync-note { font-size: 12px; color: var(--quiet); line-height: 1.4; }
+  .refresh-btn {
+    appearance: none;
+    border: 0;
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 0 14px;
+    border-radius: 999px;
+    background: var(--card);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: inset 0 0 0 1px var(--line);
+    transition: transform 120ms ease-out;
+  }
+  .refresh-btn:active { transform: scale(.97); }
+  .refresh-btn:disabled { opacity: .55; }
   .filters { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0; min-width: 0; }
   .filters::-webkit-scrollbar { display: none; }
   .pill {
@@ -540,6 +570,22 @@
   .step-lbl { font-size: 11px; color: var(--faint); font-weight: 600; text-align: center; line-height: 1.25; }
   .step.done .step-lbl, .step.now .step-lbl { color: var(--text); }
   .step.all-done .step-lbl { color: var(--green); }
+  .track-note {
+    margin: 0;
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    background: var(--fill);
+    border-radius: 12px;
+    padding: 10px 12px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text);
+    text-align: left;
+  }
+  .track-note b { flex: 0 0 auto; font-weight: 700; color: var(--quiet); }
+  .track-note span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .detail-box .track-note { margin-top: 12px; background: var(--card); }
   .case-foot {
     display: flex;
     align-items: center;
@@ -889,6 +935,11 @@
       <button class="pill" data-filter="done" type="button">해결 완료</button>
     </nav>
 
+    <div class="list-tools">
+      <span class="sync-note" id="sync-note">접수 상태는 접수장부에서 확인할 수 있습니다.</span>
+      <button class="refresh-btn" id="btn-refresh" type="button">새로고침</button>
+    </div>
+
     <main class="list" id="user-list"></main>
 
     <div id="sample-wrap">
@@ -923,8 +974,18 @@
 (function () {
   'use strict';
 
-  var STEP_LABELS = ['접수', '원인 확인', '현장·부품 조치', '해결 완료'];
+  var STEP_LABELS = ['접수됨', '확인중', '방문예정', '완료'];
   var STORE_PREFIX = 'sinmungo_case_';
+  var TRACK_CACHE_PREFIX = 'sinmungo_track_';
+  var MAX_TRACK_IDS = 30;
+  var TICKET_RE = /^AS-\d{6}-\d{4,6}$/;
+  // 접수장부의 '처리 상태' 문구 → 4단계 위치(0=접수됨 … 3=완료). 여기에 없는 문구는 그대로 배지에 보여 줍니다.
+  var STATUS_STEP = {
+    '접수': 0, '접수됨': 0, '접수완료': 0,
+    '확인': 1, '확인중': 1, '진행중': 1, '기사배정': 1,
+    '방문예정': 2, '출동': 2, '방문': 2,
+    '완료': 3, '처리완료': 3, '종료': 3, '해결완료': 3
+  };
 
   /* ---------- 자동 접수 백엔드 (Google Apps Script 웹 앱) ----------
      아래 한 줄에 배포된 웹 앱 주소(https://script.google.com/macros/s/.../exec)를 붙여넣으면
@@ -1034,7 +1095,10 @@
     sub: 'form',
     filter: 'all',
     currentTicket: null,
-    currentSummary: ''
+    detailId: null,
+    remote: loadTrackCache(),
+    remoteAt: 0,
+    loadingTrack: false
   };
 
   function $(id) { return document.getElementById(id); }
@@ -1051,6 +1115,153 @@
     el.classList.add('show');
     clearTimeout(showToast._t);
     showToast._t = setTimeout(function () { el.classList.remove('show'); }, 2200);
+  }
+
+  /* ---------- 처리 상태 조회 (접수장부의 '처리 상태'·'비고'만 받아옵니다) ---------- */
+  function isValidTicketNo(s) {
+    return TICKET_RE.test(String(s || ''));
+  }
+
+  function statusToStep(text) {
+    var key = String(text || '').replace(/\s+/g, '');
+    if (!key) return -1;
+    return Object.prototype.hasOwnProperty.call(STATUS_STEP, key) ? STATUS_STEP[key] : -1;
+  }
+
+  function loadTrackCache() {
+    var out = {};
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (!k || k.indexOf(TRACK_CACHE_PREFIX) !== 0) continue;
+        var obj = JSON.parse(localStorage.getItem(k) || 'null');
+        if (obj && typeof obj === 'object') out[k.slice(TRACK_CACHE_PREFIX.length)] = obj;
+      }
+    } catch (e) {}
+    return out;
+  }
+
+  function saveTrackCache(ticketNo, info) {
+    try {
+      localStorage.setItem(TRACK_CACHE_PREFIX + ticketNo, JSON.stringify({
+        status: info.status || '',
+        note: info.note || '',
+        at: Date.now()
+      }));
+    } catch (e) {}
+  }
+
+  // 이 기기에 저장된 내 접수번호만 (다른 사람의 접수번호는 보내지 않습니다)
+  function localTicketIds() {
+    var users = loadUserCases();
+    var ids = [];
+    var seen = {};
+    for (var i = 0; i < users.length && ids.length < MAX_TRACK_IDS; i++) {
+      var t = users[i] && users[i].ticketNo;
+      if (isValidTicketNo(t) && !seen[t]) {
+        seen[t] = true;
+        ids.push(t);
+      }
+    }
+    return ids;
+  }
+
+  // 카드·상세 시트가 쓰는 표시 모델. 접수장부의 '처리 상태'가 있으면 그걸 우선하고,
+  // 없으면 이 기기에 저장된 단계(step)를 그대로 씁니다.
+  function trackInfo(c) {
+    var localIdx = Math.max(0, Math.min(3, (c.step || 1) - 1));
+    var idx = localIdx;
+    var label = STEP_LABELS[localIdx];
+    var note = '';
+    var remote = false;
+    var custom = false;
+
+    if (!c.sample && c.ticketNo) {
+      var r = state.remote[c.ticketNo];
+      if (r) {
+        var s = String(r.status || '').trim();
+        var n = oneLine(r.note || '');
+        if (s || n) {
+          remote = true;
+          note = n;
+          if (s) {
+            var mapped = statusToStep(s);
+            if (mapped >= 0) {
+              idx = mapped;
+              label = STEP_LABELS[mapped];
+            } else {
+              label = s; // 시트에 적힌 다른 상태 문구는 그대로 배지에
+              custom = true;
+            }
+          }
+        }
+      }
+    }
+
+    return { idx: idx, label: label, custom: custom, note: note, remote: remote, done: idx >= 3 };
+  }
+
+  function hhmm(ts) {
+    var d = new Date(ts);
+    return pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function setSyncNote(text) {
+    var el = $('sync-note');
+    if (el) el.textContent = text;
+  }
+
+  function fetchTrackStatus(manual) {
+    if (!AS_WEBHOOK_URL) return;
+    if (state.loadingTrack) return;
+
+    var ids = localTicketIds();
+    if (!ids.length) {
+      if (manual) showToast('조회할 접수번호가 없습니다');
+      return;
+    }
+
+    state.loadingTrack = true;
+    var btn = $('btn-refresh');
+    if (btn) btn.disabled = true;
+    setSyncNote('처리 상태 확인 중…');
+
+    var url = AS_WEBHOOK_URL + '?ids=' + encodeURIComponent(ids.join(','));
+
+    fetch(url, { method: 'GET', redirect: 'follow', cache: 'no-store' })
+      .then(function (res) {
+        if (!res.ok) throw new Error('http ' + res.status);
+        return res.json();
+      })
+      .then(function (data) {
+        if (!data || !data.ok || !data.items) throw new Error('bad response');
+        var items = data.items;
+        for (var id in items) {
+          if (!Object.prototype.hasOwnProperty.call(items, id) || !isValidTicketNo(id)) continue;
+          var it = items[id] || {};
+          state.remote[id] = {
+            status: String(it.status || '').trim(),
+            note: String(it.note || '').trim()
+          };
+          saveTrackCache(id, state.remote[id]);
+        }
+        state.remoteAt = Date.now();
+        state.loadingTrack = false;
+        if (btn) btn.disabled = false;
+        setSyncNote('접수장부 확인 ' + hhmm(state.remoteAt) + ' · 내 접수번호만 조회합니다');
+        renderList();
+        if (state.detailId) openDetail(state.detailId);
+        if (manual) showToast('처리 상태를 확인했습니다');
+      })
+      .catch(function () {
+        // 네트워크 오류·차단 시에도 이 기기에 저장된 접수 기록은 그대로 보여 줍니다.
+        state.loadingTrack = false;
+        if (btn) btn.disabled = false;
+        setSyncNote(state.remoteAt
+          ? '접수장부 확인 ' + hhmm(state.remoteAt) + ' · 지금은 새 상태를 불러오지 못했습니다'
+          : '지금은 접수장부 상태를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');
+        if (manual) showToast('지금은 상태를 불러오지 못했습니다');
+      });
   }
 
   function pad(n) { return String(n).padStart(2, '0'); }
@@ -1121,92 +1332,17 @@
     return full;
   }
 
-  function buildSummary(c) {
-    var lines = ['[주방 A/S 접수]'];
-    if (c.ticketNo) lines.push('접수번호: ' + c.ticketNo);
-    var when = c.datetime || c.date || '';
-    if (when) lines.push('접수일시: ' + when);
-    var shop = c.shop || c.place || '';
-    if (shop) lines.push('상호: ' + shop);
-    if (c.phone) lines.push('연락처: ' + c.phone);
-    if (c.area) lines.push('지역: ' + c.area);
-    lines.push('브랜드: ' + brandNameOf(c));
-    if (c.model) lines.push('기기·모델: ' + c.model);
-    var symptom = c.symptom || c.desc || '';
-    if (symptom) lines.push('증상: ' + symptom);
-    if (c.visit) lines.push('희망 방문: ' + c.visit);
-    return lines.join('\n');
-  }
-
-  /* ---------- 복사 (모바일·데스크톱 웹 브라우저 공통) ---------- */
-  function fallbackCopy(text) {
-    // 구형 모바일 브라우저·비보안(http) 환경용:
-    // 화면 밖 숨은 textarea를 선택한 뒤 execCommand('copy').
-    var ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.setAttribute('aria-hidden', 'true');
-    ta.style.position = 'fixed';
-    ta.style.top = '0';
-    ta.style.left = '-9999px';
-    ta.style.width = '1px';
-    ta.style.height = '1px';
-    ta.style.fontSize = '16px'; // iOS Safari 자동 확대 방지
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    try {
-      ta.focus();
-      ta.select();
-      ta.setSelectionRange(0, text.length);
-    } catch (e) {}
-    var ok = false;
-    try { ok = document.execCommand('copy'); } catch (e) {}
-    document.body.removeChild(ta);
-    return ok;
-  }
-
-  function copyText(text) {
-    text = String(text == null ? '' : text);
-    // 1순위: 최신 브라우저의 Clipboard API (HTTPS / localhost에서 제공)
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function' && window.isSecureContext !== false) {
-      return navigator.clipboard.writeText(text).then(function () {
-        return true;
-      }, function () {
-        return fallbackCopy(text);
-      });
-    }
-    // 2순위: 숨은 textarea + execCommand('copy')
-    return Promise.resolve(fallbackCopy(text));
-  }
-
-  function flashCopied(btn, ok) {
-    if (ok) {
-      var original = btn.getAttribute('data-original') || btn.textContent;
-      btn.setAttribute('data-original', original);
-      btn.textContent = '복사됨 ✓';
-      btn.classList.add('copied');
-      clearTimeout(btn._copyTimer);
-      btn._copyTimer = setTimeout(function () {
-        btn.textContent = original;
-        btn.classList.remove('copied');
-      }, 2000);
-      showToast('접수 내용을 복사했습니다');
-    } else {
-      showToast('복사가 안 되면 내용을 길게 눌러 복사해 주세요');
-    }
-  }
-
-  /* ---------- 단계 표시 ---------- */
-  function stepsHTML(step) {
-    var allDone = step >= 4;
-    return '<div class="steps" aria-label="처리 단계 ' + step + '/4">' +
-      STEP_LABELS.map(function (lbl, idx) {
-        var n = idx + 1;
+  /* ---------- 단계 표시 (0=접수됨 … 3=완료) ---------- */
+  function stepsHTML(idx) {
+    idx = Math.max(0, Math.min(3, idx || 0));
+    var allDone = idx >= 3;
+    return '<div class="steps" aria-label="처리 단계 ' + (idx + 1) + '/4">' +
+      STEP_LABELS.map(function (lbl, i) {
         var cls = 'step';
         if (allDone) cls += ' all-done';
-        else if (n < step) cls += ' done';
-        else if (n === step) cls += ' now';
-        var mark = (allDone || n < step) ? '✓' : '';
+        else if (i < idx) cls += ' done';
+        else if (i === idx) cls += ' now';
+        var mark = (allDone || i < idx) ? '✓' : '';
         return '<div class="' + cls + '">' +
           '<div class="dot">' + mark + '</div>' +
           '<div class="step-lbl">' + esc(lbl) + '</div>' +
@@ -1236,7 +1372,10 @@
     $('view-done').hidden = !(state.tab === 'form' && state.sub === 'done');
     $('view-list').hidden = !isList;
 
-    if (isList) renderList();
+    if (isList) {
+      renderList();
+      fetchTrackStatus(false);
+    }
     window.scrollTo(0, 0);
   }
 
@@ -1260,7 +1399,6 @@
 
   function renderDone(ticket, reopen) {
     state.currentTicket = ticket;
-    state.currentSummary = buildSummary(ticket);
 
     $('done-title').textContent = reopen ? '접수 내용' : '접수 완료되었습니다';
     $('done-sub').textContent = AS_WEBHOOK_URL
@@ -1287,11 +1425,12 @@
 
   /* ---------- 목록 ---------- */
   function caseCardHTML(c) {
-    var isDone = c.step >= 4;
+    var t = trackInfo(c);
+    var foot = t.remote ? t.label : (c.elapsed || (t.done ? '완료' : '처리 진행중'));
     return '<button class="case" type="button" data-id="' + esc(c.id) + '">' +
       '<div class="case-head">' +
         '<div class="tags">' +
-          '<span class="tag ' + (isDone ? 'done' : 'ing') + '">' + (isDone ? '해결 완료' : STEP_LABELS[c.step - 1]) + '</span>' +
+          '<span class="tag ' + (t.done ? 'done' : 'ing') + '">' + esc(t.label) + '</span>' +
           '<span class="tag cat">' + esc(brandNameOf(c)) + '</span>' +
           (c.sample ? '<span class="tag sample">예시 데이터</span>' : '') +
         '</div>' +
@@ -1299,9 +1438,10 @@
       '</div>' +
       '<h2 class="case-title">' + esc(c.title || shortTitle(c)) + '</h2>' +
       '<p class="case-meta">' + esc(c.place || c.shop || '') + '</p>' +
-      stepsHTML(c.step || 1) +
+      stepsHTML(t.idx) +
+      (t.note ? '<p class="track-note"><b>안내:</b> <span>' + esc(t.note) + '</span></p>' : '') +
       '<div class="case-foot">' +
-        '<span><strong>' + esc(c.elapsed || (isDone ? '해결 완료' : '처리 진행중')) + '</strong></span>' +
+        '<span><strong>' + esc(foot) + '</strong></span>' +
         '<span>기록 보기 ›</span>' +
       '</div>' +
     '</button>';
@@ -1309,7 +1449,7 @@
 
   function renderList() {
     var users = loadUserCases();
-    var doneCnt = users.filter(function (c) { return (c.step || 1) >= 4; }).length;
+    var doneCnt = users.filter(function (c) { return trackInfo(c).done; }).length;
     var ingCnt = users.length - doneCnt;
     $('cnt-all').textContent = users.length;
     $('cnt-ing').textContent = ingCnt;
@@ -1320,8 +1460,9 @@
     tc.hidden = users.length === 0;
 
     var shown = users.filter(function (c) {
-      if (state.filter === 'done') return (c.step || 1) >= 4;
-      if (state.filter === 'ing') return (c.step || 1) < 4;
+      var done = trackInfo(c).done;
+      if (state.filter === 'done') return done;
+      if (state.filter === 'ing') return !done;
       return true;
     });
 
@@ -1355,18 +1496,21 @@
   function openDetail(id) {
     var c = findCase(id);
     if (!c) return;
-    var isDone = (c.step || 1) >= 4;
+    state.detailId = id;
+    var t = trackInfo(c);
     var step = c.step || 1;
     var html = '<div style="display:flex;flex-direction:column;gap:12px;">' +
       '<div class="tags">' +
-        '<span class="tag ' + (isDone ? 'done' : 'ing') + '">' + (isDone ? '해결 완료' : STEP_LABELS[step - 1]) + '</span>' +
+        '<span class="tag ' + (t.done ? 'done' : 'ing') + '">' + esc(t.label) + '</span>' +
         '<span class="tag cat">' + esc(brandNameOf(c)) + '</span>' +
         (c.sample ? '<span class="tag sample">예시 데이터</span>' :
           '<span class="tag cat">' + esc(c.ticketNo || '실제 접수') + '</span>') +
       '</div>' +
       '<div style="font-size:18px;font-weight:800;line-height:1.4;">' + esc(c.title || shortTitle(c)) + '</div>' +
       '<div class="hint">' + esc(c.place || c.shop || '') + (c.datetime ? ' · ' + esc(c.datetime) : (c.date ? ' · ' + esc(c.date) : '')) + '</div>' +
-      stepsHTML(step) +
+      '<div class="detail-box"><div class="k">처리 현황</div>' + stepsHTML(t.idx) +
+        (t.note ? '<p class="track-note"><b>안내:</b> <span>' + esc(t.note) + '</span></p>' : '') +
+      '</div>' +
       '<div class="detail-box"><div class="k">접수 정보</div>' + kvHTML(c) + '</div>' +
       '<div class="detail-box"><div class="k">증상 설명</div>' + esc(c.symptom || c.desc || '-').replace(/\n/g, '<br>') + '</div>';
 
@@ -1374,21 +1518,22 @@
       html += '<div class="detail-box"><div class="k">핵심 요약</div>' + esc(c.summary) + '</div>';
     }
 
-    html += '<div class="detail-box"><div class="k">단계별 처리 일지</div><div class="timeline">' +
-      (c.log || []).map(function (item) {
-        return '<div class="tl-item"><div class="t">' + esc(item.t) + '</div><div class="m"><strong>' + esc(item.title) + '</strong><span>' + esc(item.desc) + '</span></div></div>';
-      }).join('') +
-    '</div></div>';
+    if ((c.log || []).length) {
+      html += '<div class="detail-box"><div class="k">단계별 처리 일지</div><div class="timeline">' +
+        c.log.map(function (item) {
+          return '<div class="tl-item"><div class="t">' + esc(item.t) + '</div><div class="m"><strong>' + esc(item.title) + '</strong><span>' + esc(item.desc) + '</span></div></div>';
+        }).join('') +
+      '</div></div>';
+    }
 
     if (!c.sample) {
       html += '<div class="sheet-actions">';
       if (brandInfo(c.brand)) {
         html += '<button class="advance-btn" type="button" data-connect="' + esc(c.id) + '">접수 내용 · 제조사 안내 다시 보기</button>';
       }
-      if (step < 4) {
+      if (!t.remote && step < 4) {
         html += '<button class="advance-btn" type="button" data-adv="' + esc(c.id) + '">다음 단계로 진행 (' + esc(STEP_LABELS[step]) + ')</button>';
       }
-      html += '<button class="soft-btn" type="button" data-copy-case="' + esc(c.id) + '">접수 내용 복사</button>';
       html += '<button class="del-btn" type="button" data-del="' + esc(c.id) + '">이 접수 삭제</button>';
       html += '</div>';
     }
@@ -1400,6 +1545,7 @@
   }
 
   function closeDetail() {
+    state.detailId = null;
     $('detail-backdrop').classList.remove('open');
     $('detail-backdrop').setAttribute('aria-hidden', 'true');
   }
@@ -1530,6 +1676,11 @@
     if (card) openDetail(card.getAttribute('data-id'));
   });
 
+  /* 처리 현황 새로고침 */
+  $('btn-refresh').addEventListener('click', function () {
+    fetchTrackStatus(true);
+  });
+
   /* 상세 시트 */
   $('detail-close').addEventListener('click', closeDetail);
   $('detail-backdrop').addEventListener('click', function (e) {
@@ -1568,17 +1719,6 @@
       return;
     }
 
-    var cp = e.target.closest('[data-copy-case]');
-    if (cp) {
-      var pid = cp.getAttribute('data-copy-case');
-      var pc = findCase(pid);
-      if (!pc) return;
-      copyText(buildSummary(pc)).then(function (ok) {
-        flashCopied(cp, ok);
-      });
-      return;
-    }
-
     var del = e.target.closest('[data-del]');
     if (del) {
       if (del.getAttribute('data-armed') !== '1') {
@@ -1587,7 +1727,12 @@
         return;
       }
       var did = del.getAttribute('data-del');
+      var dc = findCase(did);
       localStorage.removeItem(STORE_PREFIX + did);
+      if (dc && dc.ticketNo) {
+        delete state.remote[dc.ticketNo];
+        try { localStorage.removeItem(TRACK_CACHE_PREFIX + dc.ticketNo); } catch (e) {}
+      }
       closeDetail();
       renderList();
       showToast('접수를 삭제했습니다');
