@@ -100,6 +100,12 @@
     color: var(--quiet);
     line-height: 1.55;
   }
+  .top .timing {
+    margin: 10px 0 0;
+    font-size: 13px;
+    color: var(--quiet);
+    line-height: 1.55;
+  }
   /* Tabs */
   .tabs {
     display: grid;
@@ -341,6 +347,16 @@
   }
   .link-btn:active { transform: scale(.98); }
   .hint { margin: 0; font-size: 12.5px; color: var(--quiet); line-height: 1.5; }
+  .night-note {
+    margin: 0;
+    background: var(--fill);
+    border-radius: 12px;
+    padding: 10px 12px;
+    font-size: 13px;
+    color: var(--quiet);
+    line-height: 1.55;
+    text-align: center;
+  }
   .notice {
     margin: 0;
     background: var(--amber-soft);
@@ -650,6 +666,7 @@
     <h1>주방 A/S 신문고</h1>
     <p class="sub">납품 거래처 전용 A/S 접수 · 담당: 이기호 팀장 확인 후 제조사 연계</p>
     <p class="lead">이기호 팀장이 링크·QR로 안내한 거래처 전용 접수 창구입니다. 접수 후 담당자 확인을 거쳐 제조사 A/S 연결까지 함께 챙깁니다.</p>
+    <p class="timing">낮 시간에는 전화로 바로 말씀해 주시면 가장 빠릅니다. 밤이나 바쁜 영업시간에 남겨 두시면, 아침 일찍 가장 먼저 확인해 처리해 드리겠습니다.</p>
   </header>
 
   <nav class="tabs" aria-label="화면 전환">
@@ -748,6 +765,7 @@
         <span class="act-sub">휴대폰에서 누르면 010-4667-7545로 접수 내용이 문자에 담깁니다</span>
       </a>
       <p class="hint" id="sms-hint">PC 등 문자 앱이 없는 기기에서는 문자가 열리지 않을 수 있습니다. 그때는 접수 내용이 함께 복사되니 문자로 붙여넣어 보내 주세요. 문자에 내용이 다 안 들어간 경우에도 '접수 내용 복사'로 붙여넣어 주세요.</p>
+      <p class="night-note">늦은 밤이라면 문자·접수만 남겨 두세요. 다음 날 아침 일찍 바로 연락드리겠습니다.</p>
     </section>
 
     <section class="card flow-step secondary" id="step-maker">
