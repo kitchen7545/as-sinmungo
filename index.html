@@ -6,8 +6,8 @@
     이기호 팀장(청일종합주방)의 중앙 시트/앱으로 자동 동기화되지 않습니다.
   - 접수 완료 화면은 접수번호·접수일시·상호명·입력 내용 요약과 자동 전달 안내만 보여 줍니다(복사·전화·문자 버튼 없음).
   - 처리 현황: '처리 현황' 탭을 열면 이 기기에 저장된 내 접수번호(최대 30건)만으로 구글 시트 접수장부의
-    '처리 상태'·'비고'를 조회해 택배 배송조회처럼 4단계(접수됨 → 확인중 → 방문예정 → 완료)와
-    '안내: 비고'를 보여 줍니다. 상호·연락처·주소·증상이나 다른 사람의 접수 건은 조회하지 않습니다.
+    '처리 상태'·'방문·비용 안내'(E열)를 조회해 택배 배송조회처럼 4단계(접수됨 → 확인중 → 방문예정 → 완료)와
+    '방문·비용 안내' 카드(목록 카드 + 상세 시트)를 보여 줍니다. 상호·연락처·주소·증상이나 다른 사람의 접수 건은 조회하지 않습니다.
     (시트의 '처리 상태'가 통화대기·제조사접수면 1단계 확인중 자리로 보고 배지에는 그 문구를 그대로,
      보류·취소처럼 4단계 밖의 상태는 배지에만 그대로 보여 줍니다.)
   - 자동 접수: 아래 스크립트의 AS_WEBHOOK_URL 에 Google Apps Script 웹 앱 주소를 넣으면,
@@ -591,6 +591,55 @@
   .track-note b { flex: 0 0 auto; font-weight: 700; color: var(--quiet); }
   .track-note span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .detail-box .track-note { margin-top: 12px; background: var(--card); }
+  /* 방문·비용 안내 (접수장부 E열) — 고객이 가장 먼저 찾는 정보라 눈에 띄는 카드로 */
+  .visit-card {
+    margin-top: 10px;
+    background: #EEF4FF;
+    border: 1px solid #C4D7F7;
+    border-radius: 14px;
+    padding: 12px 14px;
+    text-align: left;
+  }
+  .visit-card .visit-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 5px;
+    font-size: 12.5px;
+    font-weight: 800;
+    color: #1D4F96;
+    letter-spacing: -0.01em;
+  }
+  .visit-card .visit-title::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #2C6BD1;
+    flex: 0 0 auto;
+  }
+  .visit-card .visit-text {
+    margin: 0;
+    white-space: pre-line;
+    font-size: 14.5px;
+    font-weight: 600;
+    line-height: 1.55;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .visit-card .visit-empty {
+    margin: 0;
+    white-space: pre-line;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--quiet);
+  }
+  .detail-box.visit-card { background: #EEF4FF; border: 1px solid #C4D7F7; }
+  @media (prefers-color-scheme: dark) {
+    .visit-card, .detail-box.visit-card { background: rgb(92 148 255 / .14); border-color: rgb(120 165 255 / .38); }
+    .visit-card .visit-title { color: #9DC2FF; }
+    .visit-card .visit-title::before { background: #7FAEFF; }
+  }
   .case-foot {
     display: flex;
     align-items: center;
@@ -1193,7 +1242,7 @@
       var r = state.remote[c.ticketNo];
       if (r) {
         var s = String(r.status || '').trim();
-        var n = oneLine(r.note || '');
+        var n = noteText(r.note || '');
         if (s || n) {
           remote = true;
           note = n;
@@ -1264,7 +1313,7 @@
           var it = items[id] || {};
           state.remote[id] = {
             status: String(it.status || '').trim(),
-            note: String(it.note || '').trim()
+            note: String(it.note || '').replace(/\r\n?/g, '\n').trim()
           };
           saveTrackCache(id, state.remote[id]);
         }
@@ -1345,6 +1394,17 @@
 
   function oneLine(s) {
     return String(s || '').replace(/\s+/g, ' ').trim();
+  }
+
+  // 방문·비용 안내(E열)는 줄바꿈을 살려 두 줄 이상으로 보여 줄 수 있습니다.
+  function noteText(s) {
+    return String(s || '')
+      .replace(/\r\n?/g, '\n')
+      .split('\n')
+      .map(function (l) { return l.replace(/[ \t]+/g, ' ').trim(); })
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
   }
 
   function shortTitle(obj) {
@@ -1462,7 +1522,7 @@
       '<h2 class="case-title">' + esc(c.title || shortTitle(c)) + '</h2>' +
       '<p class="case-meta">' + esc(c.place || c.shop || '') + '</p>' +
       (t.custom ? '' : stepsHTML(t.idx)) +
-      (t.note ? '<p class="track-note"><b>안내:</b> <span>' + esc(t.note) + '</span></p>' : '') +
+      (t.note ? '<div class="visit-card"><p class="visit-title">방문·비용 안내</p><p class="visit-text">' + esc(t.note) + '</p></div>' : '') +
       '<div class="case-foot">' +
         '<span><strong>' + esc(foot) + '</strong></span>' +
         '<span>기록 보기 ›</span>' +
@@ -1535,7 +1595,12 @@
         (t.custom
           ? '<div class="custom-status"><span class="tag ' + tagClassOf(t) + '">' + esc(t.label) + '</span></div>'
           : stepsHTML(t.idx)) +
-        (t.note ? '<p class="track-note"><b>안내:</b> <span>' + esc(t.note) + '</span></p>' : '') +
+      '</div>' +
+      '<div class="detail-box visit-card">' +
+        '<div class="visit-title">방문 · 비용 안내</div>' +
+        (t.note
+          ? '<p class="visit-text">' + esc(t.note) + '</p>'
+          : '<p class="visit-empty">확인 후 방문 일시와 대략적인 비용을 이곳에 안내해 드립니다.</p>') +
       '</div>' +
       '<div class="detail-box"><div class="k">접수 정보</div>' + kvHTML(c) + '</div>' +
       '<div class="detail-box"><div class="k">증상 설명</div>' + esc(c.symptom || c.desc || '-').replace(/\n/g, '<br>') + '</div>';
