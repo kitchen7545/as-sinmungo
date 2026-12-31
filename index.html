@@ -4,8 +4,8 @@
   - 기존 앱(미니앱)과 별개로 GitHub Pages / Cloudflare Pages / Netlify 등에 이 폴더를 그대로 올려 쓰는 독립 HTML입니다.
   - 백엔드가 없으므로 접수 기록은 방문자 자신의 브라우저 localStorage에만 저장되며,
     이기호 팀장(청일종합주방)의 중앙 시트/앱으로 자동 동기화되지 않습니다.
-  - v1에서 접수 내용을 이기호 팀장에게 전달하는 방법은 '문자 보내기'(sms:01046677545?body=...)와 '전화'(tel:01046677545)입니다.
-  - v2(자동 접수): 아래 스크립트의 AS_WEBHOOK_URL 에 Google Apps Script 웹 앱 주소를 넣으면,
+  - 접수 완료 화면은 접수번호·접수일시·상호명·입력 내용 요약과 자동 전달 안내만 보여 줍니다(복사·전화·문자 버튼 없음).
+  - 자동 접수: 아래 스크립트의 AS_WEBHOOK_URL 에 Google Apps Script 웹 앱 주소를 넣으면,
     접수 즉시 구글 시트 「청일주방 A/S 신문고 접수장부」에 저장되고 이기호 팀장 메일로 알림이 갑니다.
     (AS_WEBHOOK_URL 이 비어 있으면 v1과 똑같이 동작합니다.)
   - 검색 노출 차단: robots/googlebot 메타 + robots.txt(Disallow: /) + _headers(X-Robots-Tag, Cloudflare Pages·Netlify에서 적용).
@@ -326,6 +326,16 @@
     white-space: pre-wrap;
     overflow-wrap: break-word;
   }
+  .sum-kv {
+    display: grid;
+    grid-template-columns: 72px 1fr;
+    gap: 6px 12px;
+    font-size: 14px;
+    line-height: 1.5;
+    white-space: normal;
+  }
+  .sum-kv dt { color: var(--quiet); font-weight: 600; }
+  .sum-kv dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
   .sec-title {
     margin: 6px 0 -6px;
     font-size: 15px;
@@ -779,39 +789,22 @@
     </section>
   </div>
 
-  <!-- ===== 2. 완료 & 선전달 → 제조사 연결 ===== -->
+  <!-- ===== 2. 접수 완료 ===== -->
   <div id="view-done" hidden>
-    <section class="card">
+    <section class="card flow-step primary" id="done-card">
       <div class="done-head">
-        <h2 id="done-title">접수 완료</h2>
-        <p id="done-sub"></p>
+        <h2 id="done-title">접수 완료되었습니다</h2>
+        <p id="done-sub">접수 내용이 이기호 팀장(청일종합주방)에게 자동 전달되었습니다.</p>
       </div>
-    </section>
-
-    <section class="card flow-step primary" id="step-agent">
-      <h3 class="step-title">1. 이기호 팀장(청일종합주방)에게 먼저 전달</h3>
-      <p class="step-sub" id="step-agent-sub">아래 '문자 보내기' 또는 '전화'로 접수 내용을 보내 주시면, 담당자 확인 후 제조사 A/S 연결까지 챙깁니다.</p>
 
       <p class="sum-label">접수 내용</p>
-      <pre class="sum-box" id="sum-text"></pre>
-      <button class="btn-primary" id="btn-copy" type="button">접수 내용 복사</button>
-      <p class="hint" id="copy-hint">복사 버튼이 안 되면 위 접수 내용을 길게 눌러 선택한 뒤 복사해 주세요.</p>
-
-      <a class="act act-key act-stack" id="btn-agent-tel" href="tel:01046677545">
-        <span class="act-k">이기호 팀장에게 전화</span>
-        <span class="act-v">010-4667-7545</span>
-      </a>
-      <a class="act act-stack" id="btn-sms" href="sms:01046677545">
-        <span class="act-k">문자 보내기 (내용 자동 입력)</span>
-        <span class="act-sub">휴대폰에서 누르면 010-4667-7545로 접수 내용이 문자에 담깁니다</span>
-      </a>
-      <p class="hint" id="sms-hint">PC 등 문자 앱이 없는 기기에서는 문자가 열리지 않을 수 있습니다. 그때는 접수 내용이 함께 복사되니 문자로 붙여넣어 보내 주세요. 문자에 내용이 다 안 들어간 경우에도 '접수 내용 복사'로 붙여넣어 주세요.</p>
-      <p class="night-note">늦은 밤이라면 문자·접수만 남겨 두세요. 다음 날 아침 일찍 바로 연락드리겠습니다.</p>
+      <dl class="sum-box sum-kv" id="sum-text"></dl>
+      <p class="night-note">늦은 밤이라면 편히 쉬세요. 다음 날 아침 일찍 가장 먼저 확인해 연락드리겠습니다.</p>
     </section>
 
     <section class="card flow-step secondary" id="step-maker">
-      <h3 class="step-title" id="connect-title">2. 제조사 공식 A/S 창구</h3>
-      <p class="step-sub">담당자 확인과 함께 바로 쓸 수 있는 제조사 공식 A/S 창구입니다.</p>
+      <h3 class="step-title" id="connect-title">제조사 공식 A/S 창구 (참고)</h3>
+      <p class="step-sub">필요하시면 바로 쓸 수 있는 제조사 공식 A/S 창구입니다.</p>
 
       <!-- 우성 -->
       <div class="brand-block" data-brand="woosung" hidden>
@@ -864,7 +857,7 @@
         <p class="notice">브랜드를 모르시면 <strong>이기호 팀장(청일종합주방)</strong>에게 연락 주세요. 기기 사진과 모델명을 함께 보내주시면 확인해서 안내해 드립니다.</p>
       </div>
 
-      <p class="hint">제조사에 직접 접수하셔도 이기호 팀장님께 접수 내용을 함께 보내 두시면 진행 상황을 끝까지 챙겨 드립니다.</p>
+      <p class="hint">제조사에 직접 접수하셔도 접수 내용은 이기호 팀장에게 전달되어 진행 상황을 끝까지 챙겨 드립니다.</p>
     </section>
 
     <div class="done-foot">
@@ -909,7 +902,7 @@
 
   <p class="footnote">
     청일종합주방 · 이기호 팀장 010-4667-7545<br>
-    <span id="footnote-note">접수 기록은 이 기기의 브라우저에만 저장되며, '문자 보내기' 또는 '전화'로 보내셔야 이기호 팀장에게 전달됩니다.</span>
+    <span id="footnote-note">접수 기록은 이 기기의 브라우저에 저장되며, 접수 내용은 이기호 팀장(청일종합주방)에게 자동 전달됩니다.</span>
   </p>
 </div>
 
@@ -932,7 +925,6 @@
 
   var STEP_LABELS = ['접수', '원인 확인', '현장·부품 조치', '해결 완료'];
   var STORE_PREFIX = 'sinmungo_case_';
-  var AGENT_PHONE = '01046677545';
 
   /* ---------- 자동 접수 백엔드 (Google Apps Script 웹 앱) ----------
      아래 한 줄에 배포된 웹 앱 주소(https://script.google.com/macros/s/.../exec)를 붙여넣으면
@@ -1187,20 +1179,6 @@
     return Promise.resolve(fallbackCopy(text));
   }
 
-  /* ---------- 문자 앱 링크 (iOS는 &body=, Android는 ?body=) ---------- */
-  function isIOS() {
-    var ua = navigator.userAgent || '';
-    if (/iPhone|iPad|iPod/.test(ua)) return true;
-    // iPadOS 13+는 데스크톱 UA를 쓰므로 터치 포인트로 구분
-    return navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1;
-  }
-
-  function buildSmsHref(phone, body) {
-    var enc = encodeURIComponent(body || '');
-    var sep = isIOS() ? '&body=' : '?body=';
-    return 'sms:' + phone + sep + enc;
-  }
-
   function flashCopied(btn, ok) {
     if (ok) {
       var original = btn.getAttribute('data-original') || btn.textContent;
@@ -1262,38 +1240,36 @@
     window.scrollTo(0, 0);
   }
 
-  /* ---------- 접수 완료 / 연결 화면 ---------- */
+  /* ---------- 접수 완료 화면 ---------- */
+  function summaryRows(ticket) {
+    var rows = [];
+    if (ticket.ticketNo) rows.push(['접수번호', ticket.ticketNo]);
+    var when = ticket.datetime || ticket.date || '';
+    if (when) rows.push(['접수일시', when]);
+    var shop = ticket.shop || ticket.place || '';
+    if (shop) rows.push(['상호명', shop]);
+    if (ticket.phone) rows.push(['연락처', ticket.phone]);
+    if (ticket.area) rows.push(['지역', ticket.area]);
+    if (ticket.brand) rows.push(['브랜드', brandNameOf(ticket)]);
+    if (ticket.model) rows.push(['기기·모델', ticket.model]);
+    var symptom = ticket.symptom || ticket.desc || '';
+    if (symptom) rows.push(['증상', symptom]);
+    if (ticket.visit) rows.push(['희망 방문', ticket.visit]);
+    return rows;
+  }
+
   function renderDone(ticket, reopen) {
     state.currentTicket = ticket;
-    var summary = buildSummary(ticket);
-    state.currentSummary = summary;
+    state.currentSummary = buildSummary(ticket);
 
-    $('done-title').textContent = reopen ? '접수 내용 · 전달 창구' : '접수 완료';
-    var subBits = [];
-    if (ticket.ticketNo) subBits.push('접수번호 ' + ticket.ticketNo);
-    if (ticket.datetime || ticket.date) subBits.push(ticket.datetime || ticket.date);
-    if (reopen) {
-      subBits.push('저장된 접수 내용을 다시 불러왔습니다.');
-    } else if (AS_WEBHOOK_URL) {
-      subBits.push('접수 내용이 이기호 팀장의 접수장부에 자동으로 전달되었습니다.');
-    } else {
-      subBits.push('접수 내용을 저장했습니다. 먼저 이기호 팀장에게 전달해 주세요.');
-    }
-    $('done-sub').textContent = subBits.join(' · ');
+    $('done-title').textContent = reopen ? '접수 내용' : '접수 완료되었습니다';
+    $('done-sub').textContent = AS_WEBHOOK_URL
+      ? '접수 내용이 이기호 팀장(청일종합주방)에게 자동 전달되었습니다.'
+      : '접수 내용을 저장했습니다.';
 
-    $('sum-text').textContent = summary;
-
-    // 문자 보내기 링크: 접수 내용을 body에 URL 인코딩해 담는다.
-    var smsBtn = $('btn-sms');
-    if (smsBtn) {
-      smsBtn.setAttribute('href', buildSmsHref(AGENT_PHONE, summary));
-      var smsLabel = smsBtn.querySelector('.act-k');
-      if (smsLabel) smsLabel.textContent = '문자 보내기 (내용 자동 입력)';
-    }
-
-    var copyBtn = $('btn-copy');
-    copyBtn.classList.remove('copied');
-    copyBtn.textContent = '접수 내용 복사';
+    $('sum-text').innerHTML = summaryRows(ticket).map(function (r) {
+      return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>';
+    }).join('');
 
     var brandKey = ticket.brand || '';
     var blocks = document.querySelectorAll('.brand-block');
@@ -1305,7 +1281,7 @@
     var direct = !!(binfo && binfo.direct);
 
     $('connect-title').hidden = !knownBrand;
-    $('connect-title').textContent = direct ? '2. 제조사 안내' : '2. 제조사 공식 A/S 창구';
+    $('connect-title').textContent = direct ? '제조사 안내 (참고)' : '제조사 공식 A/S 창구 (참고)';
     $('step-maker').hidden = !knownBrand;
   }
 
@@ -1407,7 +1383,7 @@
     if (!c.sample) {
       html += '<div class="sheet-actions">';
       if (brandInfo(c.brand)) {
-        html += '<button class="advance-btn" type="button" data-connect="' + esc(c.id) + '">접수 내용 · 연결 창구 다시 보기</button>';
+        html += '<button class="advance-btn" type="button" data-connect="' + esc(c.id) + '">접수 내용 · 제조사 안내 다시 보기</button>';
       }
       if (step < 4) {
         html += '<button class="advance-btn" type="button" data-adv="' + esc(c.id) + '">다음 단계로 진행 (' + esc(STEP_LABELS[step]) + ')</button>';
@@ -1522,21 +1498,6 @@
   });
 
   /* 완료 화면 */
-  $('btn-copy').addEventListener('click', function () {
-    var btn = this;
-    copyText(state.currentSummary).then(function (ok) {
-      flashCopied(btn, ok);
-    });
-  });
-
-  $('btn-sms').addEventListener('click', function () {
-    // 문자 앱 열기(sms: 링크 이동)는 브라우저 기본 동작으로 두고,
-    // 문자 앱이 없는 PC 등에 대비해 접수 내용을 함께 복사해 둔다.
-    copyText(state.currentSummary).then(function (ok) {
-      if (ok) showToast('접수 내용도 복사해 두었습니다. 문자 앱에 붙여넣어 보내 주세요');
-    });
-  });
-
   $('btn-go-list').addEventListener('click', function (e) {
     e.preventDefault();
     setTab('list');
@@ -1646,9 +1607,7 @@
   /* 시작 */
   if (AS_WEBHOOK_URL) {
     var fn = $('footnote-note');
-    if (fn) fn.textContent = '접수 내용은 이기호 팀장의 접수장부에 자동으로 전달되며, 이 기기에도 저장됩니다. 필요하면 아래 문자·전화로도 알려 주세요.';
-    var sa = $('step-agent-sub');
-    if (sa) sa.textContent = '접수 내용이 이기호 팀장의 접수장부에 자동으로 전달되었습니다. 필요하면 아래 \'문자 보내기\' 또는 \'전화\'로도 알려 주세요.';
+    if (fn) fn.textContent = '접수 내용은 이기호 팀장의 접수장부에 자동으로 전달되며, 이 기기에도 저장됩니다.';
   }
   renderList();
   setTab('form', 'form');
